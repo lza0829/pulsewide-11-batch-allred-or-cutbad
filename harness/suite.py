@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from harness import duty_table, dual_slot, synth_parse, wave_parse
+from harness import batch_policy, duty_table, dual_slot, synth_parse, wave_parse
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / "data" / "runs"
@@ -109,16 +109,42 @@ def period_view() -> dict:
 
 
 def run_duty() -> dict:
-    ok, log = _run("run_duty.sh")
+    ok_base, log = _run("run_duty.sh")
+    j = batch_policy.judgment()
+    wm = batch_policy.run_waveform_sample(batch_policy.current_case(), j["allred"])
+    wave_ok = wm[0]
+    rows = batch_policy.job_duty_rows()
+    # 反读表格核对：每份作业是否被占空表宣称本轮过关，须与名单严格一致；
+    # 名单之外的作业一律不得出现“本轮过关（在有效过关名单内）”。
+    table_claims = {}
+    for row in rows:
+        label = row[0].split(" · 周期")[0]
+        table_claims[label] = "本轮过关（在有效过关名单内）" in row[1]
+    claimed = sorted(n for n, c in table_claims.items() if c)
+    agree = claimed == sorted(j["accepted"])
+    ok = ok_base and wave_ok and agree
     return {
         "title": "占空对照",
-        "summary": "占空夹具已跑通" if ok else "占空对照未过",
-        "lines": _clean_lines(
-            log,
-            ["高电平拍数已与设定对上"] if ok else ["占空高拍数未对上设定"],
+        "summary": (
+            f"当前口径 {j['policy']} · 样本 {j['sample']} · "
+            f"有效过关 {len(j['accepted'])} 份"
         ),
-        "table": {"headers": ["设定", "说明"], "rows": duty_table.duty_rows()},
+        "lines": [
+            "、".join(f"{j_['name']} 周期 {j_['period']} 拍" for j_ in j["jobs"]),
+            "有效过关名单：" + ("、".join(j["accepted"]) or "（空集）"),
+            "名单之外的作业本轮不算过关",
+            *_clean_lines(log, ["高电平拍数已与设定对上"])[:1],
+        ],
+        "table": {"headers": ["设定", "说明"], "rows": rows},
         "ok": ok,
+        "policy": j["policy"],
+        "policy_key": j["policy_key"],
+        "sample": j["sample"],
+        "allred": j["allred"],
+        "accepted": j["accepted"],
+        "rejected": j["rejected"],
+        "wave_ok": wave_ok,
+        "agree": agree,
     }
 
 
@@ -189,32 +215,69 @@ def neighbor_view() -> dict:
 
 
 def batch_view() -> dict:
-    ok, log = _run("run_batch.sh")
+    ok_base, log = _run("run_batch.sh")
+    wm = batch_policy.waveform_matrix()
+    j = batch_policy.judgment()
+    ok = ok_base and wm["ok"]
     return {
         "title": "合装名册",
-        "summary": "合装基线已跑" if ok else "合装名册未过",
-        "lines": _clean_lines(
-            log,
-            ["合装名册基线已齐"] if ok else ["合装名册基线未过"],
+        "summary": (
+            f"当前口径 {j['policy']} · 样本 {j['sample']} · "
+            f"有效过关名单 {len(j['accepted'])} 份"
         ),
+        "lines": [
+            "有效过关名单：" + ("、".join(j["accepted"]) or "（空集）"),
+            "被移出名单：" + ("、".join(j["rejected"]) or "—"),
+            f"四套以上合跑形态按当前口径全部复现：{'是' if wm['ok'] else '否'}",
+            *_clean_lines(log, ["合装名册基线已齐"] if ok_base else ["合装名册基线未过"])[:2],
+        ],
+        "table": {
+            "headers": ["样本", "各份作业（周期）", "有效过关名单", "移出名单"],
+            "rows": batch_policy.batch_rows(),
+        },
         "ok": ok,
+        "policy": j["policy"],
+        "policy_key": j["policy_key"],
+        "sample": j["sample"],
+        "allred": j["allred"],
+        "accepted": j["accepted"],
+        "rejected": j["rejected"],
+        "wave_ok": wm["ok"],
     }
 
 
 def wave_view() -> dict:
-    ok, log = _run("run_sim.sh")
+    ok_base, log = _run("run_sim.sh")
+    wm = batch_policy.waveform_matrix()
+    rows = [
+        [str(i), "基线 " + n, "可核" if ok_base else "待跑", ""]
+        for i, (_idx, n, *_rest) in enumerate(wave_parse.scenario_rows()[:4], 1)
+    ]
+    rows += [
+        [f"合{i}", r["sample"], "已复现" if r["ok"] else "未过",
+         "有效过关：" + ("、".join(r["accepted"]) or "（空集）")]
+        for i, r in enumerate(wm["rows"], 1)
+    ]
+    ok = ok_base and wm["ok"]
     return {
         "title": "波形巡检",
-        "summary": "基线波形已绿" if ok else "波形巡检未过",
+        "summary": (
+            "基线波形已绿，合装四套以上形态也全部复现" if ok else "波形巡检未过"
+        ),
         "lines": _clean_lines(
             log,
-            ["基线高低轮换已能对上夹具"] if ok else ["基线波形巡检未过"],
-        ),
+            ["基线高低轮换已能对上夹具"] if ok_base else ["基线波形巡检未过"],
+        )
+        + [
+            f"合装口径：{wm['policy']}；合跑形态：{'全部复现' if wm['ok'] else '仍有形态未过'}"
+        ],
         "table": {
-            "headers": ["序号", "夹具", "状态"],
-            "rows": wave_parse.scenario_rows(),
+            "headers": ["序号", "夹具", "状态", "名单读数"],
+            "rows": rows,
         },
         "ok": ok,
+        "policy": wm["policy"],
+        "wave_ok": wm["ok"],
     }
 
 
@@ -237,25 +300,87 @@ def run_synth() -> dict:
 def run_suite() -> dict:
     ok_c, _log_c = _run("run_conj.sh")
     ok_h, _log_h = _run("run_hooks.sh")
-    ok = ok_c and ok_h
+    j = batch_policy.judgment()
+    wm = batch_policy.waveform_matrix(j["allred"])
+    mm = batch_policy.mutual_matrix()
+    nm = neighbor_view()
+    synth_clean = not synth_parse.synth_status()["latch_hit"]
+    duty = run_duty()
+    # 两处核验：合装页名单与终局亮灭同口径；占空对照不得宣称名单外作业过关。
+    batch_ok = (wm["ok"] and duty["agree"]
+                and duty["accepted"] == j["accepted"])
+    neighbor_ok = nm["ok"]
+    hard = (
+        ok_c and ok_h and synth_clean and batch_ok and mm["mutual"] and mm["legal_green"]
+        and neighbor_ok
+    )
+    # 两处核验站住即算过：连坐空名口径下名单为空是应当的结果（灯灭），
+    # 不是失败；终局页亮灭与名单仍严格一致。
+    ok = hard
     return {
         "title": "终局并读",
-        "summary": "仿真与综合合取已过，钩子激励已核" if ok else "终局并读未齐",
+        "summary": (
+            f"合取已过，名单与亮灭同口径，灯{'亮' if j['verdict'] else '灭'}"
+            if hard else "终局并读未齐"
+        ),
         "lines": [
             "波形与综合合取已齐" if ok_c else "波形与综合合取未齐",
             "中途与旁路钩子已核" if ok_h else "中途与旁路钩子未核",
-            wave_parse.sim_banner(),
+            f"合装四套以上形态：{'全部复现' if wm['ok'] else '仍有形态未过'}；"
+            f"两口径名单互斥：{'是' if mm['mutual'] else '否'}",
+            f"当前口径：{j['policy']}；样本：{j['sample']}；"
+            f"有效过关名单：{'、'.join(j['accepted']) or '（空集）'}",
+            "合装页名单与终局亮灭一致" if batch_ok else "合装页名单与终局亮灭不一致",
+            "综合晒单干净无锁存" if synth_clean else "综合晒单仍见锁存痕迹",
         ],
         "table": {
             "headers": ["项", "结果"],
             "rows": [
                 ["波形与综合合取", "通过" if ok_c else "失败"],
                 ["中途与旁路钩子", "通过" if ok_h else "失败"],
-                ["波形条幅", wave_parse.sim_banner()],
+                ["合装形态复现", "全部复现" if wm["ok"] else "未过"],
+                ["两口径名单互斥", "是" if mm["mutual"] else "否"],
+                ["名单与亮灭同口径", "一致" if batch_ok else "不一致"],
+                ["有效过关名单", "、".join(j["accepted"]) or "（空集）"],
+                ["终局灯", "亮" if j["verdict"] else "灭"],
+                ["综合晒单", "干净" if synth_clean else "仍见锁存"],
             ],
         },
         "ok": ok,
+        "policy": j["policy"],
+        "policy_key": j["policy_key"],
+        "sample": j["sample"],
+        "allred": j["allred"],
+        "accepted": j["accepted"],
+        "rejected": j["rejected"],
+        "verdict": j["verdict"],
+        "wave_ok": wm["ok"],
+        "mutual": mm["mutual"],
+        "agree": batch_ok,
+        "synth_clean": synth_clean,
     }
+
+
+def set_batch_policy(
+    allred: bool | None = None,
+    sample: str | None = None,
+    case: dict | None = None,
+) -> dict:
+    """切换裁定口径 / 当前样本，返回切换后的同一判定。"""
+    if allred is not None:
+        batch_policy.set_allred(bool(allred))
+    if case:
+        batch_policy.write_case(
+            str(case.get("name") or "写入样本"),
+            list(case.get("jobs") or []),
+        )
+    if sample:
+        batch_policy.set_sample(sample)
+    return batch_policy.policy_view()
+
+
+def policy_view() -> dict:
+    return batch_policy.policy_view()
 
 
 def guide_view() -> dict:

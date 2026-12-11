@@ -21,6 +21,7 @@ const NAV = [
   ["/mid", "中途改册"],
   ["/neighbor", "双路旁听"],
   ["/batch", "合装名册"],
+  ["/policy", "合装裁定"],
   ["/wave", "波形巡检"],
   ["/synth", "综合晒单"],
   ["/suite", "终局并读"],
@@ -105,6 +106,48 @@ function useUi(path, method = "GET") {
   return { data, err, busy, load };
 }
 
+function PolicyPage() {
+  const { data, err, busy, load } = useUi("/api/policy", "GET");
+  const choose = useCallback(
+    async (payload) => {
+      try {
+        await api("/api/policy", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        await load();
+      } catch (e) {
+        console.error(e);
+      }
+    },
+    [load]
+  );
+  return (
+    <Panel
+      title="合装裁定"
+      data={data}
+      err={err}
+      busy={busy}
+      onRefresh={load}
+      extra={
+        <>
+          <button type="button" disabled={busy} onClick={() => choose({ allred: true })}>
+            连坐空名
+          </button>
+          <button type="button" disabled={busy} onClick={() => choose({ allred: false })}>
+            只划坏名
+          </button>
+          {["两好一窗外", "一好两窗外", "窗外排头", "窗外居中", "窗外居末"].map((n) => (
+            <button type="button" key={n} disabled={busy} onClick={() => choose({ sample: n })}>
+              {n}
+            </button>
+          ))}
+        </>
+      }
+    />
+  );
+}
+
 function Page({ title, path, method = "GET", runLabel }) {
   const { data, err, busy, load } = useUi(path, method);
   return (
@@ -147,6 +190,7 @@ export default function App() {
             <Route path="/mid" element={<Page title="中途改册" path="/api/mid" method="POST" runLabel="跑改册" />} />
             <Route path="/neighbor" element={<Page title="双路旁听" path="/api/neighbor" method="POST" runLabel="跑旁听" />} />
             <Route path="/batch" element={<Page title="合装名册" path="/api/batch" method="POST" runLabel="跑合装" />} />
+            <Route path="/policy" element={<PolicyPage />} />
             <Route path="/wave" element={<Page title="波形巡检" path="/api/wave" method="POST" runLabel="跑波形" />} />
             <Route path="/synth" element={<Page title="综合晒单" path="/api/synth" method="POST" runLabel="跑综合" />} />
             <Route path="/suite" element={<Page title="终局并读" path="/api/suite" method="POST" runLabel="跑终局" />} />

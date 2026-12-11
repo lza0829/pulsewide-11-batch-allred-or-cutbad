@@ -19,7 +19,12 @@ module pwm_top (
     output wire       a_seen,
     output wire       b_seen,
     output wire [3:0] accepted_id,
-    output wire       batch_reject
+    output wire       batch_reject,
+    output wire [2:0] batch_accepted_mask,
+    output wire [2:0] batch_rejected_mask,
+    output wire [1:0] batch_accepted_count,
+    output wire       batch_allred_hit,
+    output wire [3:0] batch_first_id
 );
     wire [7:0] period_live;
     wire [7:0] duty_live;
@@ -68,9 +73,18 @@ module pwm_top (
     );
 
     batch_pack u_batch (
-        .clk(clk), .rst_n(rst_n), .pack_id(4'd1), .pack_bad(1'b0),
-        .accepted_id(accepted_id), .reject(batch_reject)
+        .clk(clk), .rst_n(rst_n), .run_pulse(load_pulse),
+        .slot_used(3'b001),
+        .job_id0(4'd1), .job_id1(4'd0), .job_id2(4'd0),
+        .job_period0(period_live), .job_period1(8'd0), .job_period2(8'd0),
+        .accepted_mask(batch_accepted_mask), .rejected_mask(batch_rejected_mask),
+        .accepted_count(batch_accepted_count), .rejected_count(),
+        .allred_hit(batch_allred_hit), .first_accepted_id(batch_first_id),
+        .window_mask()
     );
+    assign accepted_id = batch_first_id;
+    // 名册上有作业被移出即视为本轮合装被拒。
+    assign batch_reject = |batch_rejected_mask;
 
     assign count_out = count;
     assign wrap_out = wrap;

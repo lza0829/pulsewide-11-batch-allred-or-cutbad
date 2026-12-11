@@ -30,6 +30,23 @@ def ui_only(payload: dict) -> dict:
         out["report"] = payload["report"]
     if "ok" in payload:
         out["ok"] = bool(payload["ok"])
+    # 判定用的标量字段原样透传，页面不出现原始结构包即可。
+    for key in (
+        "policy",
+        "policy_key",
+        "sample",
+        "allred",
+        "accepted",
+        "rejected",
+        "verdict",
+        "agree",
+        "wave_ok",
+        "mutual",
+        "legal_green",
+        "synth_clean",
+    ):
+        if key in payload:
+            out[key] = payload[key]
     return out
 
 
@@ -83,6 +100,40 @@ def api_neighbor():
 @app.post("/api/batch")
 def api_batch():
     return ui_only(suite.batch_view())
+
+
+@app.get("/api/policy")
+def api_policy():
+    return ui_only(suite.policy_view())
+
+
+@app.post("/api/policy")
+def api_policy_set(body: dict | None = None):
+    body = body or {}
+    return ui_only(
+        suite.set_batch_policy(
+            allred=body.get("allred"),
+            sample=body.get("sample"),
+            case=body.get("case"),
+        )
+    )
+
+
+@app.post("/api/batch/case")
+def api_batch_case(body: dict | None = None):
+    """写入一份合装样本；随后合装名册/占空对照/终局并读按同一口径判定。"""
+    body = body or {}
+    jobs = body.get("jobs") or [
+        {"name": "甲", "period": body.get("p0", 16)},
+        {"name": "乙", "period": body.get("p1", 20)},
+        {"name": "丙", "period": body.get("p2", 200)},
+    ]
+    return ui_only(
+        suite.set_batch_policy(
+            allred=body.get("allred"),
+            case={"name": body.get("name") or "写入样本", "jobs": jobs},
+        )
+    )
 
 
 @app.post("/api/wave")

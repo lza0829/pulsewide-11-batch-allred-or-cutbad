@@ -1,0 +1,27 @@
+# 本地便携工具链（deb 解压前缀；脚本在其缺失时回退系统 iverilog/yosys）
+.toolchain/
+
+# 本地验收用虚拟环境
+.venv/
+
+# 前端依赖与构建产物（由 npm install / npm run build 再生）
+frontend/node_modules/
+frontend/dist/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 系统/编辑器杂项
+.DS_Store
+*.swp
+
+# 运行产物：日志、验收 JSON、口径状态与仿真临时件均再生，不入库
+data/runs/*
+!data/runs/.gitkeep
+
+# 策略选取痕迹由运行期写入
+policies/active_batch_policy
+policies/batch_allred/selected
+policies/batch_cutbad/selected
